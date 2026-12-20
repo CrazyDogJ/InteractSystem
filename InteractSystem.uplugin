@@ -1,0 +1,17 @@
+{
+    "FileVersion": 3,
+    "Version": 1,
+    "VersionName": "1.0",
+    "FriendlyName": "Interact System",
+    "Description": "Predicted Pawn interactions, local feedback and recoverable montage state.",
+    "Category": "Gameplay",
+    "EnabledByDefault": true,
+    "CanContainContent": true,
+    "Modules": [
+        { "Name": "InteractSystem", "Type": "Runtime", "LoadingPhase": "PostConfigInit" }
+    ],
+    "Plugins": [
+        { "Name": "GameplayAbilities", "Enabled": true },
+        { "Name": "StencilManager", "Enabled": true }
+    ]
+}
