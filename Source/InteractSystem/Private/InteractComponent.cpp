@@ -164,8 +164,12 @@ bool UInteractComponent::ValidateInteractTarget_Implementation(AActor* Target, c
     }
     // Never trust client trace origins or distances. Only use authoritative world transforms.
     const FVector Start = OwnerPawn->GetActorLocation();
-    FVector End, Dummy;
-    Target->GetActorBounds(true, End, Dummy);
+    FVector End = Target->GetActorLocation();
+    if (!bValidatePawnAtActorLocation || !Target->IsA<APawn>())
+    {
+        FVector Extent;
+        Target->GetActorBounds(true, End, Extent);
+    }
     if (FVector::DistSquared(Start, End) > FMath::Square(ValidationDistance))
     {
         return false;

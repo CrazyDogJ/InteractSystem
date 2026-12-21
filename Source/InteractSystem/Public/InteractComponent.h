@@ -67,6 +67,11 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Interact|Validation")
     TEnumAsByte<ECollisionChannel> ValidationTraceChannel = ECC_Visibility;
 
+    /** For Pawn targets such as clustered vehicles, use the authoritative actor origin for both
+     * distance and obstruction checks. Disabled preserves collision-bounds center validation. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Interact|Validation")
+    bool bValidatePawnAtActorLocation = false;
+
     UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category="Interact")
     bool GetInteractHitResult(FHitResult& OutHitResult) const;
 
