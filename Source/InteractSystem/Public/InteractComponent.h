@@ -6,6 +6,7 @@
 #include "GameplayTagContainer.h"
 #include "Engine/HitResult.h"
 #include "InteractTypes.h"
+#include "InteractTargetData.h"
 #include "InteractComponent.generated.h"
 
 class UAbilitySystemComponent;
@@ -83,6 +84,30 @@ public:
 
     UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category="Interact")
     bool ValidateInteractTarget(AActor* TargetActor, const FHitResult& HitResult) const;
+
+    /** Called once on the initiating machine, before commit. Empty data preserves the original hit-only path. */
+    UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category="Interact|Target Data")
+    bool BuildInteractTargetData(AActor* TargetActor, const FHitResult& HitResult, FGameplayAbilityTargetDataHandle& OutData) const;
+
+    /** Authority-only, before commit. Validate against this pawn and the authoritative target, including missing data. */
+    UFUNCTION(BlueprintNativeEvent, BlueprintCallable, BlueprintAuthorityOnly, Category="Interact|Target Data")
+    bool ValidateInteractTargetData(AActor* TargetActor, const FHitResult& HitResult,
+        const FGameplayAbilityTargetDataHandle& Data) const;
+
+    /** Reads this callback's data, including late rejection, or the active interaction outside callbacks. */
+    UFUNCTION(BlueprintPure, Category="Interact|Target Data")
+    FGameplayAbilityTargetDataHandle GetInteractTargetData() const;
+
+    /** A fresh correlation ID is generated once per execution. */
+    UFUNCTION(BlueprintCallable, Category="Interact|Target Data")
+    static FGameplayAbilityTargetDataHandle MakeInteractSelection(FGameplayTag Type, int32 Index, int32 Revision);
+
+    UFUNCTION(BlueprintPure, Category="Interact|Target Data")
+    static bool ReadInteractSelection(const FGameplayAbilityTargetDataHandle& Data, FGameplayTag& OutType,
+        int32& OutIndex, int32& OutRevision, FGuid& OutRequestId);
+
+    UFUNCTION(BlueprintPure, Category="Interact|Target Data")
+    static bool HasInteractTargetData(const FGameplayAbilityTargetDataHandle& Data) { return Data.Num() != 0; }
 
     UFUNCTION(BlueprintCallable, Category="Interact")
     void CancelInteract();
@@ -192,10 +217,10 @@ private:
     void SetStencil(AActor* Target);
     bool CanUse(const FHitResult& Hit) const;
     void AdvanceInteraction(float DeltaSeconds);
-    void StartInteraction(UGA_Interact* Ability, const FHitResult& Hit, EInteractType Type, float HoldTime);
+    void StartInteraction(UGA_Interact* Ability, const FHitResult& Hit, EInteractType Type, float HoldTime, const FGameplayAbilityTargetDataHandle& Data);
     void SetInteractAlpha(float Value);
     void Complete(EInteractResult Result, bool bFromAuthority = false);
-    void NotifyResult(EInteractResult Result, const FHitResult& Hit);
+    void NotifyResult(EInteractResult Result, const FHitResult& Hit, const FGameplayAbilityTargetDataHandle& Data);
     void RejectPrediction(int32 Key);
 
     UFUNCTION(Client, Reliable)
@@ -234,6 +259,7 @@ private:
     {
         FHitResult Hit;
         TOptional<EInteractResult> PredictedResult;
+        FGameplayAbilityTargetDataHandle TargetData;
     };
     TMap<int32, FPendingPrediction> PendingPredictions;
 
@@ -248,6 +274,9 @@ private:
 
     UAnimInstance* FindAnimInstance() const;
     void RefreshMontage();
+    FGameplayAbilityTargetDataHandle ActiveTargetData;
+    const FGameplayAbilityTargetDataHandle* CallbackTargetData = nullptr;
+
     TWeakObjectPtr<UAnimInstance> LastAnimInstance;
     bool bRestorePending = false;
 };

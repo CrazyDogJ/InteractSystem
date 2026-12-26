@@ -5,6 +5,7 @@
 #include "GameFramework/Pawn.h"
 #include "InteractComponent.h"
 #include "InteractInterface.h"
+#include "InteractTargetPacket.h"
 #include "NativeGameplayTags.h"
 #include "TimerManager.h"
 
@@ -101,15 +102,21 @@ void UGA_Interact::ReceiveTarget(const FGameplayAbilityTargetDataHandle& Data, F
     }
     bAwaitingTarget = false;
     GetWorld()->GetTimerManager().ClearTimer(TargetTimeout);
-    const FGameplayAbilityTargetData* Item = Data.Num() == 1 ? Data.Get(0) : nullptr;
-    const FHitResult Hit = Item && Item->GetScriptStruct() == FGameplayAbilityTargetData_SingleTargetHit::StaticStruct()
-        ? *Item->GetHitResult() : FHitResult();
+    FHitResult Hit;
+    FGameplayAbilityTargetDataHandle Extra;
+    const bool bValid = InteractTargetPacket::Unpack(Data, Hit, Extra);
+    // Copy the hit and retain the optional item before consuming the ASC's cached packet.
     GetAbilitySystemComponentFromActorInfo()->ConsumeClientReplicatedTargetData(CurrentSpecHandle,
         CurrentActivationInfo.GetActivationPredictionKey());
-    Start(Hit, TypeTag);
+    if (!bValid)
+    {
+        Reject();
+        return;
+    }
+    Start(Hit, TypeTag, MoveTemp(Extra));
 }
 
-void UGA_Interact::Start(const FHitResult& Hit, FGameplayTag ExpectedType)
+void UGA_Interact::Start(const FHitResult& Hit, FGameplayTag ExpectedType, FGameplayAbilityTargetDataHandle Extra)
 {
     UInteractComponent* Source = Component.Get();
     UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo();
@@ -127,6 +134,11 @@ void UGA_Interact::Start(const FHitResult& Hit, FGameplayTag ExpectedType)
     const EInteractType Type = IInteractInterface::Execute_GetInteractType(Target, Source->Pawn(), Source, Hit, HoldTime);
     const FGameplayTag TypeTag = InteractGAS::TypeTag(Type);
     if ((bRemoteAuthority && ExpectedType != TypeTag)
+        || (!bRemoteAuthority && !Source->BuildInteractTargetData(Target, Hit, Extra))
+        || !InteractTargetPacket::IsValidExtra(Extra)
+        || bResolved || !IsValid(Target) || !Component.IsValid()
+        || (bAuthority && !Source->ValidateInteractTargetData(Target, Hit, Extra))
+        || bResolved || !IsValid(Target) || !Component.IsValid()
         || !CommitAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo)
         || bResolved || !IsValid(Target) || !Component.IsValid())
     {
@@ -137,13 +149,13 @@ void UGA_Interact::Start(const FHitResult& Hit, FGameplayTag ExpectedType)
     {
         FPredictionKey Prediction = CurrentActivationInfo.GetActivationPredictionKey();
         // Keep the hit after an instantaneous local end. GAS may reject the activation itself.
-        Source->PendingPredictions.Add(Key(), {Hit, {}});
+        Source->PendingPredictions.Add(Key(), {Hit, {}, Extra});
         Prediction.NewRejectedDelegate().BindUObject(Source, &UInteractComponent::RejectPrediction, Key());
-        FGameplayAbilityTargetDataHandle Data(new FGameplayAbilityTargetData_SingleTargetHit(Hit));
+        const auto Data = InteractTargetPacket::Pack(Hit, Extra);
         ASC->CallServerSetReplicatedTargetData(CurrentSpecHandle, Prediction, Data, TypeTag, ASC->ScopedPredictionKey);
     }
     bWasToggle = Type == EInteractType::Toggle;
-    Source->StartInteraction(this, Hit, Type, HoldTime);
+    Source->StartInteraction(this, Hit, Type, HoldTime, Extra);
 }
 
 void UGA_Interact::InputPressed(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* Info,
@@ -213,6 +225,16 @@ void UGA_Interact::OnBlockChanged(FGameplayTag Tag, int32 Count)
 
 void UGA_Interact::Reject()
 {
+    // A local builder can decline after activation. Unblock the remote waiter without starting an interaction.
+    if (!bResolved && CurrentActorInfo && !CurrentActorInfo->IsNetAuthority() && Component.IsValid()
+        && !Component->PendingPredictions.Contains(Key()))
+    {
+        if (auto* ASC = GetAbilitySystemComponentFromActorInfo())
+        {
+            ASC->CallServerSetReplicatedTargetData(CurrentSpecHandle, CurrentActivationInfo.GetActivationPredictionKey(),
+                FGameplayAbilityTargetDataHandle(), FGameplayTag(), ASC->ScopedPredictionKey);
+        }
+    }
     Resolve(EInteractResult::NetworkInvalid, false);
 }
 

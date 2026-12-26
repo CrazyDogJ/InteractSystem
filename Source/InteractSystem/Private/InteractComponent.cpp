@@ -220,8 +220,11 @@ bool UInteractComponent::CanCurrentFocusInteract() const
     return FocusActor.IsValid() && IsInteractAvailable(FocusHit);
 }
 
-void UInteractComponent::StartInteraction(UGA_Interact* Ability, const FHitResult& Hit, EInteractType Type, float HoldTime)
+void UInteractComponent::StartInteraction(UGA_Interact* Ability, const FHitResult& Hit, EInteractType Type, float HoldTime,
+    const FGameplayAbilityTargetDataHandle& Data)
 {
+    ActiveTargetData = Data;
+    TGuardValue<const FGameplayAbilityTargetDataHandle*> EventData(CallbackTargetData, &Data);
     ActiveAbility = Ability;
     ActiveHit = Hit;
     ActiveType = Type;
@@ -392,6 +395,7 @@ void UInteractComponent::Complete(EInteractResult Result, bool bFromAuthority)
     }
     UGA_Interact* Ability = ActiveAbility.Get();
     const FHitResult Hit = ActiveHit;
+    const FGameplayAbilityTargetDataHandle Data = MoveTemp(ActiveTargetData);
     bInteracting = false;
     if (AActor* Target = Hit.GetActor(); Target && ActiveType != EInteractType::Instant)
     {
@@ -413,7 +417,7 @@ void UInteractComponent::Complete(EInteractResult Result, bool bFromAuthority)
         }
         Ability->Resolve(Result, bFromAuthority);
     }
-    NotifyResult(Result, Hit);
+    NotifyResult(Result, Hit, Data);
     // Let the target explicitly stop the old montage during its exit callback.
     // Do not erase a new request made by that callback or by a new interaction.
     if (MontageData.Revision == PreviousRequest)
@@ -422,8 +426,10 @@ void UInteractComponent::Complete(EInteractResult Result, bool bFromAuthority)
     }
 }
 
-void UInteractComponent::NotifyResult(EInteractResult Result, const FHitResult& Hit)
+void UInteractComponent::NotifyResult(EInteractResult Result, const FHitResult& Hit,
+    const FGameplayAbilityTargetDataHandle& Data)
 {
+    TGuardValue<const FGameplayAbilityTargetDataHandle*> EventData(CallbackTargetData, &Data);
     AActor* Target = Hit.GetActor();
     if (!IsValid(Target) || Target->IsActorBeingDestroyed() || !Target->HasActorBegunPlay())
     {
@@ -471,6 +477,6 @@ void UInteractComponent::ClientResolveInteract_Implementation(int32 Key, EIntera
     else if (Pending.PredictedResult != Result)
     {
         // Late rejection of A must never end interaction B or clear B's montage.
-        NotifyResult(EInteractResult::NetworkInvalid, Pending.Hit);
+        NotifyResult(EInteractResult::NetworkInvalid, Pending.Hit, Pending.TargetData);
     }
 }

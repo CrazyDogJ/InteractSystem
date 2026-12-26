@@ -73,3 +73,14 @@
 - Hold 持续验证，完成前再次验证。Toggle 只在开始时验证距离与遮挡。服务器拒绝预测时，拥有端通过 InteractNetworkInvalid 回滚这次请求，不再为同一次拒绝额外调用 InteractCancelled。即时交互也可收到迟到的拒绝。发物品、扣款等不可逆操作应留在权威端执行。
 - 交互 Actor 调用 `RequestInteractMontage(Montage, SectionName, bPlayImmediately)`。只保存一个恢复请求，后一次覆盖前一次。false 用于已有入场动画、仅需记录循环段的场合。true 会立即播放。由权威端记录的请求会复制给其他客户端，重新进入网络相关范围后按指定 Section 恢复，不保存播放时间。应使用网络两端都可解析的蒙太奇资产。
 - Character 默认使用主 Mesh，其他 Pawn 使用第一个 SkeletalMeshComponent。动画蓝图需要匹配的 Slot，循环由蒙太奇资源设置。ClearInteractMontage 只清除记录，StopInteractMontage 停止指定动画并清除记录，RestoreInteractMontage 可手动恢复。交互结束会自动清除原请求，避免误停退出动画。
+
+## 通用 TargetData 扩展
+
+在交互组件的派生类中覆写以下两个函数。目标 Actor 的接口签名保持不变。默认请求仍使用单个 SingleTargetHit，不需要改已有的 Instant、Hold 和 Toggle 目标。
+
+1. `Build Interact Target Data(TargetActor, HitResult, OutData)` 在发起端选定目标后、Commit 前调用一次。返回 false 取消发起。普通目标返回 true 并留下空 Data。需要额外参数时，使用 `Make Interact Selection(Type, Index, Revision)` 生成一份 Data。Type 为项目标签，Index 和 Revision 是两个 int32，每次执行产生新的 RequestId。不要在每帧可交互性查询里创建请求。
+2. `Validate Interact Target Data(TargetActor, HitResult, Data)` 在权威端 Commit 前执行，包含本地主机路径。默认只接受空 Data。项目需依据服务器上的目标决定是否强制要求附件，先调用 `Read Interact Selection`，校验返回值、类型、索引范围、版本、权限、距离和业务条件。不要让客户端指定用户身份。未知类型、缺少必需附件或普通目标携带意外附件均应返回 false。
+3. `Get Interact Target Data` 在 Start、进行中及结束事件中读取对应数据。将它接到 `Read Interact Selection` 获取 Type、Index、Revision、RequestId。即使旧请求较晚触发 Network Invalid，该回调仍持有旧数据。先比较 RequestId，再撤销本次预测。空附件用 `Has Interact Target Data` 检查。
+4. C++ 可传一个自定义的 FGameplayAbilityTargetData 派生结构，需实现 GetScriptStruct、NetSerialize、WithNetSerializer 和服务器类型白名单。GAS 包中第 0 项始终是原有命中，第 1 项可选，组件只把附件交给项目。委托和接口中的数据按只读使用。多个附件、未初始化的内置选择 ID 或畸形命中会被拒绝。
+
+该扩展只负责传递本次请求。权威端在 Start 后的实际业务申请仍可能失败，此时调用 Cancel Interact。成功结果或状态同步由相应业务组件负责。测试过滤器为 `InteractSystem.TargetData`。

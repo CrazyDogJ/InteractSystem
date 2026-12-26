@@ -34,7 +34,7 @@ private:
     static FGameplayTag BlockInteractTag();
     void ReceiveTarget(const FGameplayAbilityTargetDataHandle& Data, FGameplayTag TypeTag);
     void ReceiveInput(EAbilityGenericReplicatedEvent::Type Event);
-    void Start(const FHitResult& Hit, FGameplayTag ExpectedType);
+    void Start(const FHitResult& Hit, FGameplayTag ExpectedType, FGameplayAbilityTargetDataHandle Extra = {});
     void OnBlockChanged(FGameplayTag Tag, int32 Count);
     void Reject();
     void Resolve(EInteractResult Result, bool bFromAuthority);
